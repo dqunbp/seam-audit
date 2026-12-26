@@ -6,7 +6,7 @@ An [Agent Skill](https://agentskills.io) that front-loads contract checking to d
 
 Bugs that surface in code review almost never live in the new "core" of a feature. They sit at the seams — where new code meets existing subsystems and external dependencies. Reviewers catch them because in review the real code is in front of you; at design time it's imagined, and the generative mode fills in how the neighbor *probably* looks.
 
-The core idea came independently, from analyzing large PRs. Margaret Hamilton had reached a similar conclusion decades earlier: by her account, interface errors (data, timing and priority conflicts) were **75% of all the errors found** in pre-flight testing of the Apollo software, and her answer was "development before the fact" — rule such errors out by the way the system is defined instead of hunting for them in test. The skill was then improved using her principles.
+I found this problem on my own, while analyzing large PRs in my own project: the bugs kept turning up at the seams. Only later did I notice that Margaret Hamilton had come to the same conclusion decades earlier, working on Apollo: by her account, interface errors (data, timing and priority conflicts) were **75% of all the errors found** in pre-flight testing of the software. Her answer was "development before the fact" — rule such errors out by the way the system is defined instead of hunting for them in test. I then improved the skill with her principles.
 
 What it asks of the agent:
 
