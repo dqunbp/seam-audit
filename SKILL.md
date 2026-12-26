@@ -20,7 +20,7 @@ Run it BEFORE the first line of implementation when the task:
 - integrates a new external dependency or a new path alongside an existing one, **or**
 - adds/changes user-facing strings in a project with an i18n layer.
 
-A small local edit inside a single module does not need it.
+A small local edit that changes no contract (a typo in a string, a rename inside one function) does not need it. Scale the audit to the change: two seams means a two-row table.
 
 ## Stance (hold it throughout, not just during the audit)
 
@@ -33,15 +33,16 @@ A small local edit inside a single module does not need it.
 
 ### Step 1. Enumerate the seams
 
-List everything the new code will talk to. A seam is any point where you rely on someone else's contract. Typical places seams hide (this is where to look, not what exactly to check):
+List everything the new code will talk to. A seam is any point where you rely on someone else's contract, or where existing code relies on a contract you are changing. Typical places seams hide (this is where to look, not what exactly to check):
 
 - **Money / billing / quotas** — does a canonical path already exist (a charge/deduct function, a grant helper, a webhook flow), and are you going through it rather than around it.
 - **External dependency** — the real shape of the response from the SDK / API / external service (including the empty, rejected, variant, and error responses).
 - **An existing path nearby** — if a mock/retry/admin/batch variant of the same action exists, your new path should reuse the canonical one, not copy it.
 - **Shared builder / helper** — every place it is rebuilt or re-invoked, not just the bit you're adding.
+- **Consumers of what you change** — search for everyone who calls the function, reads the field, or parses the output you're changing; does each one still hold with the new behavior.
 - **Interface / model / type** — do all implementations implement the full interface; aren't you passing an untyped bag of fields where a typed model is expected.
 - **Fixtures / fakes** — are they in sync with prod wiring; does the fake record the field you added.
-- **Temporal seams — time, ordering, repeats** — what happens when an event arrives twice (duplicate webhook, retry), out of order (callback before the commit), concurrently (two workers grab the same job), or never (timeout with no answer). Idempotency is a contract like a signature: read whether the existing path guarantees it, don't assume it.
+- **Temporal seams — time, ordering, repeats** — what happens when an event arrives twice (duplicate webhook, retry), out of order (callback before the commit), concurrently (two workers grab the same job, two writers update the same row — who wins), or never (timeout with no answer). Idempotency is a contract like a signature: read whether the existing path guarantees it, don't assume it.
 - **Schema migrations** — are all columns/fields the code touches actually applied together with that code, in the right order.
 - **User-facing strings** — through the project's i18n layer if it has one, all locales, no hardcoded literals in code.
 
@@ -49,12 +50,12 @@ The project's agent instructions file (CLAUDE.md, AGENTS.md, CONVENTIONS.md, …
 
 ### Step 2. For each seam — assumption → evidence
 
-Don't imagine the contract — **go read it** (open the real file, or the dependency's official docs — via a docs tool like context7 if one is available). Fill the table:
+Don't imagine the contract — **go read it** (open the real file, or the dependency's official docs — via a docs tool like context7 if one is available). Evidence is something another person can check: a `file:line`, a doc section, a recorded response. "Looks like" and "usually" are not evidence. Don't trigger paid or state-changing calls just to see a response; use docs, fixtures, or logs. Fill the table:
 
 | Seam | Assumption | Evidence (what you read) | Enforcement | Risk if the assumption is wrong |
 |---|---|---|---|---|
-| `charge_credits(user, amount)` | deducts exactly once, idempotent | read the function + its call sites | by-construction (unique constraint) | double charge / free usage |
-| external API response | payload in `response.items[0].data` | read the docs + one real response | runtime guard (validate + raise) | result lost on the success path |
+| `charge_credits(user, amount)` | deducts exactly once, idempotent | `billing/credits.py:42` + its 3 call sites | by-construction (unique constraint) | double charge / free usage |
+| external API response | payload in `response.items[0].data` | API docs, "Response" section + a recorded response | runtime guard (validate + raise) | result lost on the success path |
 
 **Enforcement** is one of three levels: **by-construction** (a type, validator, or DB constraint makes violation impossible), **runtime guard** (checked, fails loudly), **convention** (holds only by discipline). Convention is a red flag: if an assumption can be lifted to by-construction cheaply (a schema that rejects unknown fields — e.g. pydantic's `extra="forbid"` in Python — a NOT NULL / unique constraint, an enum instead of a string), make that part of the design — don't document what you can enforce.
 
@@ -76,6 +77,8 @@ Recovery is designed together with the feature, not bolted on after the incident
 
 Before implementing, show: (1) the seam table with evidence, (2) the unhappy-path list, (3) an explicit answer to where the new code runs parallel to existing code and why you aren't reusing the canonical path. Only then write code.
 
+Showing the audit is not a request for approval: continue to implementation, unless the evidence contradicts the task or leaves a decision that is the user's to make (product behavior, money, data loss). Then stop and ask.
+
 ## After the code — a quick self-check
 
-Before declaring the feature done, reread your own diff with a reviewer's eye against this same table: is every assumption from Step 2 honored in the code? Is every unhappy path handled? This is the final cross-check, not a replacement for the audit at the start.
+Before declaring the feature done, reread your own diff with a reviewer's eye against this same table: is every assumption from Step 2 honored in the code? Is every unhappy path handled, and is each high-risk one covered by a test that triggers the failure? Did the code grow a seam that isn't in the table? If so, audit it now. This is the final cross-check, not a replacement for the audit at the start.
